@@ -52,6 +52,9 @@ function validatePayload(body) {
     if (message.length < LIMITS.messageMin || message.length > LIMITS.messageMax) {
         return { error: 'Please enter a message between 10 and 2000 characters.' };
     }
+    if (body.consent !== true) {
+        return { error: 'Please agree to let Aurexx Ops use these details to reply to your inquiry.' };
+    }
 
     return {
         data: {
