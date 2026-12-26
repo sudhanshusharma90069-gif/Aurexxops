@@ -7,8 +7,8 @@ Shared guide for AI coding agents (**Antigravity**, **OpenCode**, and **Devin**)
 Aurexxops is a zero-build, single-page static agency website (`lang="en-IN"`) for Website Development, Digital Marketing, Automation, and Excel Work services, deployed on Vercel.
 
 - **Repository**: `https://github.com/sudhanshusharma90069-gif/Aurexxops.git` (default branch: `main`)
-- **Hosting**: Vercel static site (linked project: `aurexxops`)
-- **Architecture**: Single HTML file with inline Tailwind config, custom CSS, and vanilla JavaScript — no bundler, package manager, or build step.
+- **Hosting**: Vercel static site + zero-dependency Node.js Serverless Function (`api/contact.js`, linked project: `aurexxops`)
+- **Architecture**: Single HTML file with inline Tailwind config, custom CSS, and vanilla JavaScript, backed by a built-in `fetch` Vercel Serverless endpoint — no bundler, package manager, or build step.
 
 ## Tech Stack
 
@@ -28,6 +28,8 @@ Aurexxops is a zero-build, single-page static agency website (`lang="en-IN"`) fo
 ```text
 AUREXXOPS/
 ├── AGENTS.md           # Shared instructions for AI coding agents
+├── api/
+│   └── contact.js      # Zero-dependency Vercel Serverless Function (POST lead alert)
 ├── index.html          # Entire site (markup, Tailwind config, custom CSS, inline JS)
 ├── logo.png            # Brand logo (512x512 RGBA PNG, ~249 KB)
 ├── .gitignore          # Excludes .vercel and .env*
@@ -92,7 +94,7 @@ Maintain the existing luxury **Dark Charcoal + Metallic Gold** theme:
 2. **Preserve structure and formatting**:
    - Use **4-space indentation** to match `index.html`.
    - Keep semantic `<section>` IDs aligned with navbar/footer links (`#home`, `#services`, `#about`, `#portfolio`, `#contact`).
-   - Do not rename or remove DOM IDs wired to JavaScript without updating every reference: `loader`, `loaderFallback`, `hero-canvas`, `navbar`, `mobileMenuBtn`, `mobileMenu`, `contactForm`, `formSuccess`, `currentYear`, `scrollTop`. (Existing non-JS IDs `loaderLogo` and `servicesGrid` are also safe to preserve.)
+   - Do not rename or remove DOM IDs wired to JavaScript without updating every reference: `loader`, `loaderFallback`, `hero-canvas`, `navbar`, `mobileMenuBtn`, `mobileMenu`, `contactForm`, `contact-gotcha`, `formSuccess`, `formError`, `formErrorText`, `currentYear`, `scrollTop`. (Existing non-JS IDs `loaderLogo` and `servicesGrid` are also safe to preserve.)
 3. **Asset & path safety**:
    - Use relative paths for local assets (e.g., `logo.png`) so Vercel static hosting serves them correctly.
    - Keep `onerror` fallback markup for `logo.png`.
@@ -113,7 +115,10 @@ Maintain the existing luxury **Dark Charcoal + Metallic Gold** theme:
 
 Keep these verified quirks in mind when modifying `index.html`:
 
-- **Simulated contact form**: `#contactForm` has `name` attributes (`name`, `email`, `service`, `message`) ready for backend wiring, but currently still uses `setTimeout(..., 2000)` to display `#formSuccess` and does **not** actually submit to any backend, API, or email provider.
+- **Contact form backend (`api/contact.js`)**: `#contactForm` submits JSON via `fetch('/api/contact', { method: 'POST' })` with hidden honeypot field `_gotcha` (silent `200` drop if filled). Uses built-in `fetch` only (zero npm dependencies), validates `name`/`email`/`service`/`message`, escapes HTML, and returns `503` if required env vars are missing (never leaks tokens or stack traces).
+  - Required Vercel env vars (names only — never commit values): `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`.
+  - Optional Vercel env vars for Resend email copy: `RESEND_API_KEY`, `CONTACT_TO_EMAIL` (and optional `CONTACT_FROM_EMAIL`).
+  - Note: `python3 -m http.server 8000` serves static assets only; use `vercel dev` to exercise `/api/contact` locally.
 - **Placeholder content**: Email (`hello@aurexxops.com`), phone (`+91 98765 43210`), and social links (`href="#"`) are placeholders. (Footer copyright year uses `#currentYear` with a dynamic JS fallback to `2026`.)
 - **Navbar height toggle**: The scroll handler swaps `.h-20` ↔ `.h-16` inside `#navbar`; preserve those classes if editing the navbar.
 - **Tailwind token convention**: Top-level `silver` (`#9CA3AF`) and nested `text.silver` both exist in `tailwind.config`. Use `border-gold-500/20` (or `/15`, `/10`) for Tailwind border utilities rather than the CSS variable name `border-gold-border` (which only exists in `:root` as `--gold-border`).

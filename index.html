@@ -726,6 +726,10 @@
                 
                 <div class="reveal" style="animation-delay: 0.2s;">
                     <form id="contactForm" class="space-y-6 glass p-8 rounded-2xl">
+                        <div style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;" aria-hidden="true">
+                            <label for="contact-gotcha">Leave this field empty</label>
+                            <input id="contact-gotcha" type="text" name="_gotcha" tabindex="-1" autocomplete="off">
+                        </div>
                         <div class="grid md:grid-cols-2 gap-6">
                             <div>
                                 <label class="block text-sm font-medium text-white mb-2">Full Name</label>
@@ -754,8 +758,12 @@
                             Send Message <i class="fas fa-paper-plane"></i>
                         </button>
                     </form>
-                    <div id="formSuccess" class="hidden p-4 rounded-xl bg-gold-500/10 border border-gold-500/20 text-gold-400 text-sm">
+                    <div id="formSuccess" class="hidden mt-4 p-4 rounded-xl bg-gold-500/10 border border-gold-500/20 text-gold-400 text-sm">
                         Thank you! Your message has been sent successfully.
+                    </div>
+                    <div id="formError" role="alert" class="hidden mt-4 p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-sm">
+                        <span id="formErrorText">Unable to send your message right now.</span>
+                        Please email us at <a href="mailto:hello@aurexxops.com" class="underline text-gold-400 hover:text-gold-300">hello@aurexxops.com</a>.
                     </div>
                 </div>
             </div>
@@ -1041,25 +1049,70 @@
         });
 
         // Contact form
-        document.getElementById('contactForm').addEventListener('submit', function(e) {
-            e.preventDefault();
-            const btn = this.querySelector('button[type="submit"]');
-            const originalText = btn.innerHTML;
-            
-            btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Sending...';
-            btn.disabled = true;
-            
-            setTimeout(() => {
-                this.reset();
-                btn.innerHTML = originalText;
-                btn.disabled = false;
-                document.getElementById('formSuccess').classList.remove('hidden');
-                
-                setTimeout(() => {
-                    document.getElementById('formSuccess').classList.add('hidden');
-                }, 5000);
-            }, 2000);
-        });
+        const contactForm = document.getElementById('contactForm');
+        const formSuccess = document.getElementById('formSuccess');
+        const formError = document.getElementById('formError');
+        const formErrorText = document.getElementById('formErrorText');
+        let formSuccessTimer = null;
+
+        if (contactForm) {
+            contactForm.addEventListener('submit', async function(e) {
+                e.preventDefault();
+                const btn = this.querySelector('button[type="submit"]');
+                const originalText = btn ? btn.innerHTML : '';
+
+                if (formSuccessTimer) {
+                    clearTimeout(formSuccessTimer);
+                    formSuccessTimer = null;
+                }
+                formSuccess?.classList.add('hidden');
+                formError?.classList.add('hidden');
+
+                if (btn) {
+                    btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Sending...';
+                    btn.disabled = true;
+                }
+
+                const formData = new FormData(this);
+                const payload = {
+                    name: String(formData.get('name') || ''),
+                    email: String(formData.get('email') || ''),
+                    service: String(formData.get('service') || ''),
+                    message: String(formData.get('message') || ''),
+                    _gotcha: String(formData.get('_gotcha') || ''),
+                };
+
+                try {
+                    const response = await fetch('/api/contact', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload),
+                    });
+                    const data = await response.json().catch(() => ({}));
+                    if (!response.ok || !data.ok) {
+                        throw new Error(data.error || 'Unable to send your message right now.');
+                    }
+
+                    this.reset();
+                    formSuccess?.classList.remove('hidden');
+                    formSuccessTimer = setTimeout(() => {
+                        formSuccess?.classList.add('hidden');
+                    }, 5000);
+                } catch (err) {
+                    if (formErrorText) {
+                        formErrorText.textContent = (err && err.message)
+                            ? `${err.message} `
+                            : 'Unable to send your message right now. ';
+                    }
+                    formError?.classList.remove('hidden');
+                } finally {
+                    if (btn) {
+                        btn.innerHTML = originalText;
+                        btn.disabled = false;
+                    }
+                }
+            });
+        }
     </script>
 </body>
 </html>
