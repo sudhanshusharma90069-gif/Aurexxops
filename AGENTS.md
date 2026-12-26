@@ -29,7 +29,7 @@ Aurexxops is a zero-build, single-page static agency website (`lang="en-IN"`) fo
 AUREXXOPS/
 ├── AGENTS.md           # Shared instructions for AI coding agents
 ├── index.html          # Entire site (markup, Tailwind config, custom CSS, inline JS)
-├── logo.png            # Brand logo (2048x2048 RGBA PNG, ~3.05 MB)
+├── logo.png            # Brand logo (512x512 RGBA PNG, ~249 KB)
 ├── .gitignore          # Excludes .vercel and .env*
 ├── .env.local          # Local environment variables (gitignored — do not read or commit)
 └── .vercel/            # Local Vercel CLI link metadata (gitignored)
@@ -92,11 +92,11 @@ Maintain the existing luxury **Dark Charcoal + Metallic Gold** theme:
 2. **Preserve structure and formatting**:
    - Use **4-space indentation** to match `index.html`.
    - Keep semantic `<section>` IDs aligned with navbar/footer links (`#home`, `#services`, `#about`, `#portfolio`, `#contact`).
-   - Do not rename or remove DOM IDs wired to JavaScript without updating every reference: `loader`, `loaderFallback`, `hero-canvas`, `navbar`, `mobileMenuBtn`, `mobileMenu`, `contactForm`, `formSuccess`, `scrollTop`. (Existing non-JS IDs `loaderLogo` and `servicesGrid` are also safe to preserve.)
+   - Do not rename or remove DOM IDs wired to JavaScript without updating every reference: `loader`, `loaderFallback`, `hero-canvas`, `navbar`, `mobileMenuBtn`, `mobileMenu`, `contactForm`, `formSuccess`, `currentYear`, `scrollTop`. (Existing non-JS IDs `loaderLogo` and `servicesGrid` are also safe to preserve.)
 3. **Asset & path safety**:
    - Use relative paths for local assets (e.g., `logo.png`) so Vercel static hosting serves them correctly.
    - Keep `onerror` fallback markup for `logo.png`.
-   - Avoid adding large uncompressed images (`logo.png` is already ~3.05 MB); optimize new media before committing.
+   - Avoid adding large uncompressed images (`logo.png` has been optimized to 512x512, ~249 KB); optimize new media before committing.
 4. **JavaScript conventions**:
    - Keep Three.js disabled on viewports `< 768px` for mobile performance.
    - Guard DOM element lookups before attaching listeners or mutating classes.
@@ -113,10 +113,8 @@ Maintain the existing luxury **Dark Charcoal + Metallic Gold** theme:
 
 Keep these verified quirks in mind when modifying `index.html`:
 
-- **Tailwind token mismatch**: Several existing elements use `text-silver` and `border-gold-border`, whereas `tailwind.config` nests silver under `colors.text.silver` (`text-text-silver`) and defines `--gold-border` only as a CSS variable (not in Tailwind `theme.extend.colors`). Avoid blindly copying broken utility names; verify rendered styles in the browser and prefer valid tokens or existing CSS classes.
-- **Simulated contact form**: `#contactForm` uses `setTimeout(..., 2000)` to display `#formSuccess` and does **not** actually submit to any backend, API, or email provider.
-- **Placeholder content**: Email (`hello@aurexxops.com`), phone (`+91 98765 43210`), social links (`href="#"`), and footer year (`2024`) are placeholders.
-- **Reused stock photo**: The About section and Portfolio item 1 currently share the same Unsplash image URL.
+- **Simulated contact form**: `#contactForm` has `name` attributes (`name`, `email`, `service`, `message`) ready for backend wiring, but currently still uses `setTimeout(..., 2000)` to display `#formSuccess` and does **not** actually submit to any backend, API, or email provider.
+- **Placeholder content**: Email (`hello@aurexxops.com`), phone (`+91 98765 43210`), and social links (`href="#"`) are placeholders. (Footer copyright year uses `#currentYear` with a dynamic JS fallback to `2026`.)
 - **Navbar height toggle**: The scroll handler swaps `.h-20` ↔ `.h-16` inside `#navbar`; preserve those classes if editing the navbar.
-- **Three.js resize behavior**: Resizing a desktop window below `768px` calls `renderer.dispose()` and does not re-initialize WebGL if resized back above `768px`.
-- **Large logo file**: `logo.png` is 2048×2048 (~3.05 MB); consider resizing/compressing (or converting to WebP/optimized PNG) if performance optimization is requested.
+- **Tailwind token convention**: Top-level `silver` (`#9CA3AF`) and nested `text.silver` both exist in `tailwind.config`. Use `border-gold-500/20` (or `/15`, `/10`) for Tailwind border utilities rather than the CSS variable name `border-gold-border` (which only exists in `:root` as `--gold-border`).
+- **Three.js viewport lifecycle**: `#hero-canvas` particles are managed by `threeInstance` / `handleThreeViewport()` (`>= 768px` initializes/resizes, `< 768px` cancels `requestAnimationFrame`, removes `mousemove`, and disposes resources). Always keep cleanup balanced when modifying the shader or listeners.
