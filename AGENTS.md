@@ -121,7 +121,7 @@ Keep these verified quirks in mind when modifying `index.html`:
   - Optional Vercel env vars for Resend email copy: `RESEND_API_KEY`, `CONTACT_TO_EMAIL` (and optional `CONTACT_FROM_EMAIL`).
   - Note: `python3 -m http.server 8000` serves static assets only; use `vercel dev` to exercise `/api/contact` and `/api/chat` locally.
 - **Sandboxed AI chat widget (`api/chat.js`)**: Floating Dark Charcoal + Gold chat widget renders all replies via `textContent` (zero `innerHTML` sinks) and calls `POST /api/chat` with `message` (`<= 500` chars) and up to 6 prior turns. Zero Jarvis/Mac tool access, read-only Aurexxops business prompt, lightweight per-IP rate limit, and `503` fallback to `#contact` if missing config.
-  - Required Vercel env var (name only — never commit values): `GEMINI_API_KEY` (optional: `GEMINI_CHAT_MODEL`).
+  - Vercel env vars (names only — never commit values; at least one API key required): `GEMINI_API_KEY`, `GEMINI_CHAT_MODEL`, `GEMINI_CHAT_MODELS`, `DEEPSEEK_API_KEY`, `DEEPSEEK_CHAT_MODEL`.
 - **Placeholder content**: Email (`hello@aurexxops.com`), phone (`+91 98765 43210`), and social links (`href="#"`) are placeholders. (Footer copyright year uses `#currentYear` with a dynamic JS fallback to `2026`.)
 - **Navbar height toggle**: The scroll handler swaps `.h-20` ↔ `.h-16` inside `#navbar`; preserve those classes if editing the navbar.
 - **Tailwind token convention**: Top-level `silver` (`#9CA3AF`) and nested `text.silver` both exist in `tailwind.config`. Use `border-gold-500/20` (or `/15`, `/10`) for Tailwind border utilities rather than the CSS variable name `border-gold-border` (which only exists in `:root` as `--gold-border`).

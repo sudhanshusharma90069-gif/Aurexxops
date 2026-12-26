@@ -4,7 +4,11 @@ const MAX_MESSAGE_CHARS = 500;
 const MAX_HISTORY_TURNS = 6;
 const MAX_REQUESTS_PER_WINDOW = 10;
 const RATE_WINDOW_MS = 60 * 1000;
-const FETCH_TIMEOUT_MS = 8000;
+const FETCH_TIMEOUT_MS = 7000;
+const MAX_ERROR_LOG_CHARS = 200;
+const DEFAULT_GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+const DEFAULT_DEEPSEEK_MODEL = 'deepseek-chat';
+const DEEPSEEK_API_URL = 'https://api.deepseek.com/chat/completions';
 
 const SYSTEM_PROMPT = [
     'You are the Aurexxops website assistant — a read-only digital agency guide.',
@@ -108,6 +112,67 @@ function sanitizeHistory(history) {
     return cleaned;
 }
 
+function resolveGeminiModels() {
+    const rawList = (process.env.GEMINI_CHAT_MODELS || '').trim();
+    if (rawList) {
+        const parsed = rawList.split(',').map((m) => m.trim()).filter(Boolean);
+        if (parsed.length > 0) {
+            return Array.from(new Set(parsed));
+        }
+    }
+    const single = (process.env.GEMINI_CHAT_MODEL || '').trim();
+    const candidates = single ? [single, ...DEFAULT_GEMINI_MODELS] : [...DEFAULT_GEMINI_MODELS];
+    return Array.from(new Set(candidates));
+}
+
+function sanitizeErrorText(value, secrets) {
+    let out = String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
+    if (Array.isArray(secrets)) {
+        for (const secret of secrets) {
+            if (secret && typeof secret === 'string') {
+                out = out.split(secret).join('[REDACTED]');
+            }
+        }
+    }
+    out = out
+        .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
+        .replace(/AIza[A-Za-z0-9_-]{12,}/g, '[REDACTED_KEY]')
+        .replace(/sk-[A-Za-z0-9_-]{12,}/g, '[REDACTED_KEY]');
+    return out.slice(0, MAX_ERROR_LOG_CHARS);
+}
+
+async function readErrorSnippet(response) {
+    try {
+        if (response && typeof response.text === 'function') {
+            const txt = await response.text();
+            if (txt) {
+                try {
+                    const parsed = JSON.parse(txt);
+                    const msg = parsed && parsed.error && (parsed.error.message || parsed.error);
+                    if (typeof msg === 'string' && msg.trim()) return msg;
+                } catch {
+                    // use raw text below
+                }
+                return txt;
+            }
+        } else if (response && typeof response.json === 'function') {
+            const parsed = await response.json();
+            const msg = parsed && parsed.error && (parsed.error.message || parsed.error);
+            if (typeof msg === 'string' && msg.trim()) return msg;
+        }
+    } catch {
+        // ignore body read failures
+    }
+    return '';
+}
+
+function logProviderError(provider, model, err, secrets) {
+    const status = err && typeof err.status === 'number' ? `status=${err.status}` : 'status=none';
+    const errName = err && err.name ? err.name : 'Error';
+    const safeMsg = sanitizeErrorText(err && err.message ? err.message : 'unknown', secrets);
+    console.error('[chat] provider failed:', provider, model, status, errName, safeMsg);
+}
+
 async function callGemini(message, history, apiKey, model) {
     const contents = [
         ...history,
@@ -135,7 +200,10 @@ async function callGemini(message, history, apiKey, model) {
 
     const response = await fetch(url, opts);
     if (!response.ok) {
-        throw new Error(`Gemini API responded with ${response.status}`);
+        const snippet = await readErrorSnippet(response);
+        const err = new Error(snippet || `Gemini API responded with ${response.status}`);
+        err.status = response.status;
+        throw err;
     }
     const data = await response.json();
     const parts = data
@@ -146,6 +214,52 @@ async function callGemini(message, history, apiKey, model) {
     const reply = Array.isArray(parts)
         ? parts.map((p) => (p && typeof p.text === 'string' ? p.text : '')).join('').trim()
         : '';
+    if (!reply) {
+        throw new Error('Empty model reply');
+    }
+    return reply;
+}
+
+async function callDeepSeek(message, history, apiKey, model) {
+    const messages = [
+        { role: 'system', content: SYSTEM_PROMPT },
+        ...history.map((item) => ({
+            role: item.role === 'model' ? 'assistant' : 'user',
+            content: item.parts && item.parts[0] ? item.parts[0].text : '',
+        })).filter((m) => m.content),
+        { role: 'user', content: message },
+    ];
+    const opts = {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+            model,
+            messages,
+            temperature: 0.4,
+            max_tokens: 400,
+        }),
+    };
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+        opts.signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+    }
+
+    const response = await fetch(DEEPSEEK_API_URL, opts);
+    if (!response.ok) {
+        const snippet = await readErrorSnippet(response);
+        const err = new Error(snippet || `DeepSeek API responded with ${response.status}`);
+        err.status = response.status;
+        throw err;
+    }
+    const data = await response.json();
+    const content = data
+        && data.choices
+        && data.choices[0]
+        && data.choices[0].message
+        && data.choices[0].message.content;
+    const reply = typeof content === 'string' ? content.trim() : '';
     if (!reply) {
         throw new Error('Empty model reply');
     }
@@ -183,30 +297,47 @@ module.exports = async function handler(req, res) {
         });
     }
 
-    const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-    if (!apiKey) {
+    const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+    const deepseekKey = (process.env.DEEPSEEK_API_KEY || '').trim();
+    const secrets = [geminiKey, deepseekKey].filter(Boolean);
+    if (!geminiKey && !deepseekKey) {
         return res.status(503).json({
             ok: false,
             error: 'Chat assistant is temporarily unavailable. Please use the contact form.',
         });
     }
 
-    const model = (process.env.GEMINI_CHAT_MODEL || 'gemini-3.5-flash-lite').trim() || 'gemini-3.5-flash-lite';
     const history = sanitizeHistory(body.history);
 
-    try {
-        const reply = await callGemini(message, history, apiKey, model);
-        return res.status(200).json({ ok: true, reply });
-    } catch (err) {
-        const errName = err && err.name ? err.name : 'Error';
-        const rawMsg = err && err.message ? String(err.message) : 'unknown';
-        const safeMsg = rawMsg.split(apiKey).join('[REDACTED]');
-        console.error('[chat] gemini failed:', errName, safeMsg);
-        return res.status(502).json({
-            ok: false,
-            error: 'Assistant is busy right now. Please use the contact form below.',
-        });
+    if (geminiKey) {
+        const geminiModels = resolveGeminiModels();
+        for (const model of geminiModels) {
+            try {
+                const reply = await callGemini(message, history, geminiKey, model);
+                return res.status(200).json({ ok: true, reply });
+            } catch (err) {
+                logProviderError('gemini', model, err, secrets);
+                if (err && (err.status === 401 || err.status === 403)) {
+                    break;
+                }
+            }
+        }
     }
+
+    if (deepseekKey) {
+        const deepseekModel = (process.env.DEEPSEEK_CHAT_MODEL || DEFAULT_DEEPSEEK_MODEL).trim() || DEFAULT_DEEPSEEK_MODEL;
+        try {
+            const reply = await callDeepSeek(message, history, deepseekKey, deepseekModel);
+            return res.status(200).json({ ok: true, reply });
+        } catch (err) {
+            logProviderError('deepseek', deepseekModel, err, secrets);
+        }
+    }
+
+    return res.status(502).json({
+        ok: false,
+        error: 'Assistant is busy right now. Please use the contact form below.',
+    });
 };
 
 module.exports._resetRateLimits = function _resetRateLimits() {
