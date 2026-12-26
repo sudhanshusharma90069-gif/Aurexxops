@@ -170,7 +170,11 @@ module.exports = async function handler(req, res) {
 
     try {
         await sendTelegramAlert(validation.data, botToken, chatId);
-    } catch {
+    } catch (err) {
+        const errName = err && err.name ? err.name : 'Error';
+        const rawMsg = err && err.message ? String(err.message) : 'unknown';
+        const safeMsg = botToken ? rawMsg.split(botToken).join('[REDACTED]') : rawMsg;
+        console.error('[contact] telegram failed:', errName, safeMsg);
         return res.status(502).json({
             ok: false,
             error: 'Unable to deliver your message right now.',
