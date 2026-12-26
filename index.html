@@ -813,6 +813,41 @@
         <i class="fas fa-arrow-up"></i>
     </button>
 
+    <!-- Floating AI Chat Widget -->
+    <div class="fixed bottom-6 left-6 z-50 flex flex-col items-start gap-3">
+        <div id="chatWidgetPanel" class="hidden w-[calc(100vw-3rem)] max-w-sm rounded-2xl glass border border-gold-500/20 shadow-2xl overflow-hidden flex flex-col">
+            <div class="flex items-center justify-between px-4 py-3 bg-charcoal-800/90 border-b border-gold-500/15">
+                <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-gold-400"></span>
+                    <span class="text-sm font-serif font-bold text-white">Aurexxops Assistant</span>
+                </div>
+                <button id="chatCloseBtn" type="button" aria-label="Close chat" class="text-silver hover:text-gold-400 transition-colors p-1">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div id="chatMessages" class="p-4 space-y-3 h-64 overflow-y-auto bg-charcoal-900/90 text-sm">
+                <div class="p-3 rounded-xl bg-slate-800/80 border border-gold-500/15 text-silver">
+                    Hi! Ask me about Aurexxops services, timelines, or how to get started.
+                </div>
+            </div>
+            <div class="px-3 py-2 flex flex-wrap gap-2 bg-charcoal-900/95 border-t border-gold-500/10">
+                <button type="button" data-chat-prompt="What services does Aurexxops offer?" class="chat-chip text-xs px-2.5 py-1 rounded-full border border-gold-500/30 text-gold-400 hover:bg-gold-500 hover:text-charcoal-900 transition-colors">Services</button>
+                <button type="button" data-chat-prompt="How much does a website cost?" class="chat-chip text-xs px-2.5 py-1 rounded-full border border-gold-500/30 text-gold-400 hover:bg-gold-500 hover:text-charcoal-900 transition-colors">Website Cost</button>
+                <button type="button" data-chat-prompt="How can I book a discovery call?" class="chat-chip text-xs px-2.5 py-1 rounded-full border border-gold-500/30 text-gold-400 hover:bg-gold-500 hover:text-charcoal-900 transition-colors">Book a Call</button>
+            </div>
+            <form id="chatForm" class="p-3 flex items-center gap-2 bg-charcoal-800/90 border-t border-gold-500/15">
+                <input id="chatInput" type="text" maxlength="500" placeholder="Ask about our services..." autocomplete="off" class="flex-1 px-3 py-2 rounded-xl input-dark text-sm placeholder:text-silver/60">
+                <button id="chatSendBtn" type="submit" aria-label="Send message" class="btn-gold px-3.5 py-2 rounded-xl text-sm font-semibold">
+                    <i class="fas fa-paper-plane"></i>
+                </button>
+            </form>
+        </div>
+        <button id="chatToggleBtn" type="button" aria-label="Open Aurexxops Assistant" class="bg-gold-500 hover:bg-gold-400 text-charcoal-900 px-4 h-12 rounded-full shadow-lg shadow-gold-500/35 flex items-center gap-2 font-semibold text-sm transition-all duration-300">
+            <i class="fas fa-comment-dots"></i>
+            <span>Chat</span>
+        </button>
+    </div>
+
     <script>
         // Footer year
         const currentYearEl = document.getElementById('currentYear');
@@ -1130,6 +1165,95 @@
                 }
             });
         }
+
+        // Sandboxed AI Chat Widget (textContent only — zero raw HTML sinks)
+        const chatToggleBtn = document.getElementById('chatToggleBtn');
+        const chatWidgetPanel = document.getElementById('chatWidgetPanel');
+        const chatCloseBtn = document.getElementById('chatCloseBtn');
+        const chatMessages = document.getElementById('chatMessages');
+        const chatForm = document.getElementById('chatForm');
+        const chatInput = document.getElementById('chatInput');
+        const chatSendBtn = document.getElementById('chatSendBtn');
+        const chatHistory = [];
+
+        function appendChatBubble(role, text) {
+            if (!chatMessages) return;
+            const bubble = document.createElement('div');
+            bubble.className = role === 'user'
+                ? 'ml-8 p-3 rounded-xl bg-gold-500/15 border border-gold-500/30 text-white whitespace-pre-wrap break-words'
+                : 'mr-4 p-3 rounded-xl bg-slate-800/80 border border-gold-500/15 text-silver whitespace-pre-wrap break-words';
+            bubble.textContent = text;
+            chatMessages.appendChild(bubble);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+            return bubble;
+        }
+
+        async function sendChatMessage(rawText) {
+            const text = String(rawText || '').trim();
+            if (!text || !chatSendBtn) return;
+
+            appendChatBubble('user', text);
+            if (chatInput) chatInput.value = '';
+            chatSendBtn.disabled = true;
+            if (chatInput) chatInput.disabled = true;
+
+            const pendingBubble = appendChatBubble('assistant', 'Thinking...');
+            try {
+                const response = await fetch('/api/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        message: text.slice(0, 500),
+                        history: chatHistory.slice(-6),
+                    }),
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok || !data.ok || !data.reply) {
+                    throw new Error(data.error || 'Chat assistant is unavailable.');
+                }
+                if (pendingBubble) pendingBubble.textContent = data.reply;
+                chatHistory.push({ role: 'user', text: text.slice(0, 500) });
+                chatHistory.push({ role: 'assistant', text: String(data.reply).slice(0, 500) });
+            } catch (err) {
+                const fallbackMsg = (err && err.message ? `${err.message} ` : '')
+                    + 'Please use the Contact form below or email hello@aurexxops.com.';
+                if (pendingBubble) pendingBubble.textContent = fallbackMsg;
+            } finally {
+                chatSendBtn.disabled = false;
+                if (chatInput) {
+                    chatInput.disabled = false;
+                    chatInput.focus();
+                }
+            }
+        }
+
+        if (chatToggleBtn && chatWidgetPanel) {
+            chatToggleBtn.addEventListener('click', () => {
+                chatWidgetPanel.classList.toggle('hidden');
+                if (!chatWidgetPanel.classList.contains('hidden')) {
+                    chatInput?.focus();
+                }
+            });
+        }
+        if (chatCloseBtn && chatWidgetPanel) {
+            chatCloseBtn.addEventListener('click', () => {
+                chatWidgetPanel.classList.add('hidden');
+            });
+        }
+        if (chatForm) {
+            chatForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                sendChatMessage(chatInput ? chatInput.value : '');
+            });
+        }
+        document.querySelectorAll('.chat-chip').forEach((chip) => {
+            chip.addEventListener('click', () => {
+                if (chatWidgetPanel?.classList.contains('hidden')) {
+                    chatWidgetPanel.classList.remove('hidden');
+                }
+                sendChatMessage(chip.getAttribute('data-chat-prompt') || '');
+            });
+        });
     </script>
 </body>
 </html>
