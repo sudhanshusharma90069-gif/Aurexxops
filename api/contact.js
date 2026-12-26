@@ -92,6 +92,17 @@ async function sendTelegramAlert(lead, botToken, chatId) {
         text,
         parse_mode: 'HTML',
         disable_web_page_preview: true,
+        reply_markup: {
+            inline_keyboard: [
+                [
+                    { text: 'Draft Reply & Plan', callback_data: 'lead:plan' },
+                    { text: 'Save Lead', callback_data: 'lead:save' },
+                ],
+                [
+                    { text: 'Ignore', callback_data: 'lead:ignore' },
+                ],
+            ],
+        },
     }));
 
     if (!response.ok) {
