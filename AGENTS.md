@@ -1,0 +1,122 @@
+# AGENTS.md
+
+Shared guide for AI coding agents (**Antigravity**, **OpenCode**, and **Devin**) working in the **Aurexxops** repository.
+
+## Project Overview
+
+Aurexxops is a zero-build, single-page static agency website (`lang="en-IN"`) for Website Development, Digital Marketing, Automation, and Excel Work services, deployed on Vercel.
+
+- **Repository**: `https://github.com/sudhanshusharma90069-gif/Aurexxops.git` (default branch: `main`)
+- **Hosting**: Vercel static site (linked project: `aurexxops`)
+- **Architecture**: Single HTML file with inline Tailwind config, custom CSS, and vanilla JavaScript — no bundler, package manager, or build step.
+
+## Tech Stack
+
+- **Markup**: HTML5 (`index.html`, ~1,022 lines)
+- **Styling**:
+  - Tailwind CSS via Play CDN (`https://cdn.tailwindcss.com`) with inline `tailwind.config`
+  - Custom CSS in `<style>` (CSS custom properties, glassmorphism, animations, scrollbar, form styles)
+- **Fonts & Icons**:
+  - Google Fonts: `Inter` (300–800) and `Playfair Display` (700, 900)
+  - Font Awesome `6.4.0` (cdnjs)
+- **3D / Graphics**:
+  - Three.js `0.160.0` (cdnjs) — custom GLSL shader particle field on `#hero-canvas` (desktop only: `>= 768px`)
+- **External Media**: Unsplash photography (About & Portfolio sections) and `https://grainy-gradients.vercel.app/noise.svg` subtle noise texture
+
+## Folder Structure
+
+```text
+AUREXXOPS/
+├── AGENTS.md           # Shared instructions for AI coding agents
+├── index.html          # Entire site (markup, Tailwind config, custom CSS, inline JS)
+├── logo.png            # Brand logo (2048x2048 RGBA PNG, ~3.05 MB)
+├── .gitignore          # Excludes .vercel and .env*
+├── .env.local          # Local environment variables (gitignored — do not read or commit)
+└── .vercel/            # Local Vercel CLI link metadata (gitignored)
+    ├── project.json    # Linked Vercel project ID, org ID, and name (aurexxops)
+    └── README.txt
+```
+
+## Run, Check & Deploy Commands
+
+There is **no `package.json`, build command, linter, or automated test suite** in this repository. Do not assume `npm run dev`, `npm run build`, or `npm test` exist.
+
+### Local Preview
+```bash
+# Recommended (Python 3 is available)
+python3 -m http.server 8000
+# Open http://localhost:8000
+
+# Alternatives
+npx serve .
+vercel dev
+```
+
+### Deployment (Only When Explicitly Requested)
+```bash
+vercel            # Preview deployment
+vercel --prod     # Production deployment
+```
+
+### Verification Checklist After Edits
+Since there are no automated tests yet, verify changes with:
+1. Serve locally and check Browser DevTools Console for zero JS/CSS errors.
+2. Confirm inline `<script>` syntax is valid (e.g., extract script blocks or inspect in browser).
+3. Test anchor navigation (`#home`, `#services`, `#about`, `#portfolio`, `#contact`) and smooth scrolling.
+4. Test responsive layouts on mobile (`< 768px`: mobile menu toggle, Three.js skipped) and desktop (`>= 768px`: `#hero-canvas` particles, service card tilt effect).
+5. Confirm `logo.png` loads cleanly (and `onerror` fallbacks remain intact).
+6. Check `git diff` and `git status` before finishing; ensure `.env.local` and `.vercel/` are untouched and untracked.
+
+## Design System
+
+Maintain the existing luxury **Dark Charcoal + Metallic Gold** theme:
+
+| Token | Value | Usage |
+| --- | --- | --- |
+| `--charcoal-900` / `charcoal-900` | `#0F1419` | Primary background |
+| `--charcoal-800` / `charcoal-800` | `#1A2128` | Secondary background / hover surface |
+| `--slate-800` / `slate-800` | `#232B33` | Card surface / dark button surface |
+| `--gold-500` / `gold-500` | `#C8A46B` | Primary gold accent |
+| `--gold-400` / `gold-400` | `#E2C28B` | Highlight gold accent |
+| `--gold-300` / `gold-300` | `#F0E6D2` | Light gold gradient stop |
+| `--text-white` / `text-white` | `#F8F9FA` | Primary text |
+| `--text-silver` / `text-text-silver` | `#9CA3AF` | Secondary / muted text |
+| `--gold-border` | `rgba(200, 164, 107, 0.2)` | Subtle borders |
+
+- **Typography**: `Playfair Display` (`font-serif`) for headings (`h1`, `h2`, `h3`); `Inter` (`font-sans`) for body copy.
+- **Reusable CSS classes** in `index.html`: `.glass`, `.glass-hover`, `.nav-glass`, `.logo-img`, `.text-gradient-gold`, `.bg-gradient-luxury`, `.tilt-card`, `.service-card-premium`, `.btn-gold`, `.btn-dark`, `.reveal`, `.input-dark`, `.mobile-menu-link`.
+
+## Coding Rules
+
+1. **Stay zero-build by default**: Do not migrate to React/Next.js/Vite or introduce `package.json`, build tools, or extra dependencies unless the user explicitly requests it.
+2. **Preserve structure and formatting**:
+   - Use **4-space indentation** to match `index.html`.
+   - Keep semantic `<section>` IDs aligned with navbar/footer links (`#home`, `#services`, `#about`, `#portfolio`, `#contact`).
+   - Do not rename or remove DOM IDs wired to JavaScript without updating every reference: `loader`, `loaderFallback`, `hero-canvas`, `navbar`, `mobileMenuBtn`, `mobileMenu`, `contactForm`, `formSuccess`, `scrollTop`. (Existing non-JS IDs `loaderLogo` and `servicesGrid` are also safe to preserve.)
+3. **Asset & path safety**:
+   - Use relative paths for local assets (e.g., `logo.png`) so Vercel static hosting serves them correctly.
+   - Keep `onerror` fallback markup for `logo.png`.
+   - Avoid adding large uncompressed images (`logo.png` is already ~3.05 MB); optimize new media before committing.
+4. **JavaScript conventions**:
+   - Keep Three.js disabled on viewports `< 768px` for mobile performance.
+   - Guard DOM element lookups before attaching listeners or mutating classes.
+   - Avoid introducing unnecessary global variables.
+5. **Security & secrets**:
+   - Never read, print, hardcode, or commit secrets from `.env.local` or `.vercel/`.
+   - Keep third-party CDN scripts pinned to explicit versions where possible (e.g., Three.js `0.160.0`, Font Awesome `6.4.0`).
+6. **Git hygiene**:
+   - Follow Conventional Commits matching repo history (`feat:`, `fix:`, `docs:`, `chore:`).
+   - Keep changes minimal and scoped to the user's request.
+   - Do not run `git push` or `vercel --prod` without explicit user permission.
+
+## Known Limitations & Gotchas
+
+Keep these verified quirks in mind when modifying `index.html`:
+
+- **Tailwind token mismatch**: Several existing elements use `text-silver` and `border-gold-border`, whereas `tailwind.config` nests silver under `colors.text.silver` (`text-text-silver`) and defines `--gold-border` only as a CSS variable (not in Tailwind `theme.extend.colors`). Avoid blindly copying broken utility names; verify rendered styles in the browser and prefer valid tokens or existing CSS classes.
+- **Simulated contact form**: `#contactForm` uses `setTimeout(..., 2000)` to display `#formSuccess` and does **not** actually submit to any backend, API, or email provider.
+- **Placeholder content**: Email (`hello@aurexxops.com`), phone (`+91 98765 43210`), social links (`href="#"`), and footer year (`2024`) are placeholders.
+- **Reused stock photo**: The About section and Portfolio item 1 currently share the same Unsplash image URL.
+- **Navbar height toggle**: The scroll handler swaps `.h-20` ↔ `.h-16` inside `#navbar`; preserve those classes if editing the navbar.
+- **Three.js resize behavior**: Resizing a desktop window below `768px` calls `renderer.dispose()` and does not re-initialize WebGL if resized back above `768px`.
+- **Large logo file**: `logo.png` is 2048×2048 (~3.05 MB); consider resizing/compressing (or converting to WebP/optimized PNG) if performance optimization is requested.
