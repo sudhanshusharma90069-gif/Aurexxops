@@ -4,11 +4,20 @@ const MAX_MESSAGE_CHARS = 500;
 const MAX_HISTORY_TURNS = 6;
 const MAX_REQUESTS_PER_WINDOW = 10;
 const RATE_WINDOW_MS = 60 * 1000;
-const FETCH_TIMEOUT_MS = 7000;
+const FETCH_TIMEOUT_MS = 10000;
 const MAX_ERROR_LOG_CHARS = 200;
 const DEFAULT_GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
 const DEFAULT_DEEPSEEK_MODEL = 'deepseek-chat';
 const DEEPSEEK_API_URL = 'https://api.deepseek.com/chat/completions';
+const DEFAULT_NVIDIA_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
+const NVIDIA_API_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
+const DEFAULT_OPENROUTER_MODEL = 'nvidia/nemotron-3.5-lightning:free';
+const DEFAULT_OPENROUTER_MODELS = [
+    'nvidia/nemotron-3.5-lightning:free',
+    'nvidia/nemotron-3.5-super-vl:free',
+    'openrouter/free',
+];
+const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
 
 const SYSTEM_PROMPT = [
     'You are the Aurexxops website assistant — a read-only digital agency guide.',
@@ -125,6 +134,42 @@ function resolveGeminiModels() {
     return Array.from(new Set(candidates));
 }
 
+function resolveNvidiaModel() {
+    return (process.env.NVIDIA_CHAT_MODEL || '').trim() || DEFAULT_NVIDIA_MODEL;
+}
+
+function resolveOpenRouterModels() {
+    const rawList = (process.env.OPENROUTER_CHAT_MODELS || '').trim();
+    if (rawList) {
+        const parsed = rawList.split(',').map((m) => m.trim()).filter(Boolean);
+        if (parsed.length > 0) {
+            return Array.from(new Set(parsed));
+        }
+    }
+    const single = (process.env.OPENROUTER_CHAT_MODEL || '').trim();
+    const candidates = single
+        ? [single, ...DEFAULT_OPENROUTER_MODELS]
+        : [...DEFAULT_OPENROUTER_MODELS];
+    return Array.from(new Set(candidates));
+}
+
+function resolveProviderOrder(keys) {
+    // keys: { gemini, nvidia, openrouter, deepseek } -> configured provider names
+    const configured = ['gemini', 'nvidia', 'openrouter', 'deepseek']
+        .filter((name) => keys[name]);
+    const orderEnv = (process.env.CHAT_PROVIDER_ORDER || '').trim();
+    if (orderEnv) {
+        const wanted = orderEnv.split(',').map((p) => p.trim().toLowerCase()).filter(Boolean);
+        const listed = wanted.filter((p) => configured.includes(p));
+        return Array.from(new Set([...listed, ...configured]));
+    }
+    const primary = (process.env.CHAT_PRIMARY_PROVIDER || '').trim().toLowerCase();
+    if (primary && configured.includes(primary)) {
+        return [primary, ...configured.filter((p) => p !== primary)];
+    }
+    return configured;
+}
+
 function sanitizeErrorText(value, secrets) {
     let out = String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
     if (Array.isArray(secrets)) {
@@ -220,8 +265,8 @@ async function callGemini(message, history, apiKey, model) {
     return reply;
 }
 
-async function callDeepSeek(message, history, apiKey, model) {
-    const messages = [
+function buildChatMessages(message, history) {
+    return [
         { role: 'system', content: SYSTEM_PROMPT },
         ...history.map((item) => ({
             role: item.role === 'model' ? 'assistant' : 'user',
@@ -229,28 +274,38 @@ async function callDeepSeek(message, history, apiKey, model) {
         })).filter((m) => m.content),
         { role: 'user', content: message },
     ];
-    const opts = {
+}
+
+function withTimeout(opts) {
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+        opts.signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+    }
+    return opts;
+}
+
+async function postChatCompletion({ provider, url, apiKey, model, messages, extraHeaders, extraBody }) {
+    const opts = withTimeout({
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${apiKey}`,
+            ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+            ...(extraHeaders || {}),
         },
         body: JSON.stringify({
             model,
             messages,
             temperature: 0.4,
             max_tokens: 400,
+            ...(extraBody || {}),
         }),
-    };
-    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
-        opts.signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
-    }
+    });
 
-    const response = await fetch(DEEPSEEK_API_URL, opts);
+    const response = await fetch(url, opts);
     if (!response.ok) {
         const snippet = await readErrorSnippet(response);
-        const err = new Error(snippet || `DeepSeek API responded with ${response.status}`);
+        const err = new Error(snippet || `${provider} API responded with ${response.status}`);
         err.status = response.status;
+        err.snippet = snippet || '';
         throw err;
     }
     const data = await response.json();
@@ -264,6 +319,57 @@ async function callDeepSeek(message, history, apiKey, model) {
         throw new Error('Empty model reply');
     }
     return reply;
+}
+
+async function callDeepSeek(message, history, apiKey, model) {
+    return postChatCompletion({
+        provider: 'DeepSeek',
+        url: DEEPSEEK_API_URL,
+        apiKey,
+        model,
+        messages: buildChatMessages(message, history),
+    });
+}
+
+async function callNvidia(message, history, apiKey, model) {
+    return postChatCompletion({
+        provider: 'NVIDIA NIM',
+        url: (process.env.NVIDIA_API_URL || '').trim() || NVIDIA_API_URL,
+        apiKey,
+        model,
+        messages: buildChatMessages(message, history),
+    });
+}
+
+async function callOpenRouter(message, history, apiKey, model) {
+    const messages = buildChatMessages(message, history);
+    const base = {
+        provider: 'OpenRouter',
+        url: (process.env.OPENROUTER_API_URL || '').trim() || OPENROUTER_API_URL,
+        apiKey,
+        model,
+        messages,
+        extraHeaders: {
+            'HTTP-Referer': 'https://aurexxops.com',
+            'X-Title': 'Aurexxops Website Assistant',
+        },
+        extraBody: { reasoning: { enabled: false } },
+    };
+    try {
+        return await postChatCompletion(base);
+    } catch (err) {
+        // Some free models require reasoning to stay enabled and 400 when it is
+        // explicitly disabled — retry once without the reasoning field.
+        const snippet = String((err && err.snippet) || (err && err.message) || '');
+        const mustReason = err && err.status === 400
+            && /reasoning/i.test(snippet)
+            && /(cannot be disabled|required|mandatory|must be enabled)/i.test(snippet);
+        if (!mustReason) {
+            throw err;
+        }
+        const retry = { ...base, extraBody: {} };
+        return postChatCompletion(retry);
+    }
 }
 
 module.exports = async function handler(req, res) {
@@ -298,9 +404,18 @@ module.exports = async function handler(req, res) {
     }
 
     const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+    const nvidiaKey = (process.env.NVIDIA_API_KEY || '').trim();
+    const openrouterKey = (process.env.OPENROUTER_API_KEY || '').trim();
     const deepseekKey = (process.env.DEEPSEEK_API_KEY || '').trim();
-    const secrets = [geminiKey, deepseekKey].filter(Boolean);
-    if (!geminiKey && !deepseekKey) {
+    const secrets = [geminiKey, nvidiaKey, openrouterKey, deepseekKey].filter(Boolean);
+    const keys = {
+        gemini: geminiKey,
+        nvidia: nvidiaKey,
+        openrouter: openrouterKey,
+        deepseek: deepseekKey,
+    };
+    const providerOrder = resolveProviderOrder(keys);
+    if (providerOrder.length === 0) {
         return res.status(503).json({
             ok: false,
             error: 'Chat assistant is temporarily unavailable. Please use the contact form.',
@@ -309,22 +424,51 @@ module.exports = async function handler(req, res) {
 
     const history = sanitizeHistory(body.history);
 
-    if (geminiKey) {
-        const geminiModels = resolveGeminiModels();
-        for (const model of geminiModels) {
-            try {
-                const reply = await callGemini(message, history, geminiKey, model);
-                return res.status(200).json({ ok: true, reply });
-            } catch (err) {
-                logProviderError('gemini', model, err, secrets);
-                if (err && (err.status === 401 || err.status === 403)) {
-                    break;
+    for (const provider of providerOrder) {
+        if (provider === 'gemini') {
+            const geminiModels = resolveGeminiModels();
+            for (const model of geminiModels) {
+                try {
+                    const reply = await callGemini(message, history, geminiKey, model);
+                    return res.status(200).json({ ok: true, reply });
+                } catch (err) {
+                    logProviderError('gemini', model, err, secrets);
+                    if (err && (err.status === 401 || err.status === 403)) {
+                        break;
+                    }
                 }
             }
+            continue;
         }
-    }
 
-    if (deepseekKey) {
+        if (provider === 'nvidia') {
+            const model = resolveNvidiaModel();
+            try {
+                const reply = await callNvidia(message, history, nvidiaKey, model);
+                return res.status(200).json({ ok: true, reply });
+            } catch (err) {
+                logProviderError('nvidia', model, err, secrets);
+            }
+            continue;
+        }
+
+        if (provider === 'openrouter') {
+            const openrouterModels = resolveOpenRouterModels();
+            for (const model of openrouterModels) {
+                try {
+                    const reply = await callOpenRouter(message, history, openrouterKey, model);
+                    return res.status(200).json({ ok: true, reply });
+                } catch (err) {
+                    logProviderError('openrouter', model, err, secrets);
+                    if (err && (err.status === 401 || err.status === 403)) {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+
+        // deepseek
         const deepseekModel = (process.env.DEEPSEEK_CHAT_MODEL || DEFAULT_DEEPSEEK_MODEL).trim() || DEFAULT_DEEPSEEK_MODEL;
         try {
             const reply = await callDeepSeek(message, history, deepseekKey, deepseekModel);

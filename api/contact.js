@@ -10,6 +10,7 @@ const LIMITS = {
     messageMax: 2000,
 };
 const FETCH_TIMEOUT_MS = 8000;
+const WEBHOOK_TIMEOUT_MS = 4000;
 
 function escapeHtml(value) {
     return String(value == null ? '' : value)
@@ -66,16 +67,47 @@ function validatePayload(body) {
     };
 }
 
-function fetchOptions(body) {
+function fetchOptions(body, timeoutMs) {
     const opts = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
     };
+    const t = timeoutMs || FETCH_TIMEOUT_MS;
     if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
-        opts.signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+        opts.signal = AbortSignal.timeout(t);
     }
     return opts;
+}
+
+// Fire-and-forget lead webhook to the local Jarvis Command Center.
+// Never blocks or fails the contact form — local Mac may be offline.
+function notifyJarvisWebhook(lead) {
+    const baseUrl = (process.env.JARVIS_WEBHOOK_URL || '').trim().replace(/\/+$/, '');
+    const secret = (process.env.JARVIS_WEBHOOK_SECRET || '').trim();
+    if (!baseUrl || !secret) return;
+
+    const payload = {
+        name: lead.name,
+        email: lead.email,
+        interest: lead.service,
+        notes: lead.message,
+        source: 'aurexxops-web',
+    };
+    const opts = fetchOptions(payload, WEBHOOK_TIMEOUT_MS);
+    opts.headers['X-Jarvis-Webhook-Secret'] = secret;
+
+    fetch(`${baseUrl}/api/webhooks/lead`, opts)
+        .then((response) => {
+            if (!response.ok) {
+                console.error('[contact] jarvis webhook responded', response.status);
+            }
+        })
+        .catch((err) => {
+            const rawMsg = err && err.message ? String(err.message) : 'error';
+            const safeMsg = secret ? rawMsg.split(secret).join('[REDACTED]') : rawMsg;
+            console.error('[contact] jarvis webhook skipped:', safeMsg);
+        });
 }
 
 async function sendTelegramAlert(lead, botToken, chatId) {
@@ -194,6 +226,9 @@ module.exports = async function handler(req, res) {
             error: 'Unable to deliver your message right now.',
         });
     }
+
+    // Optional: mirror the lead into the local Jarvis CRM (non-blocking).
+    notifyJarvisWebhook(validation.data);
 
     const resendKey = (process.env.RESEND_API_KEY || '').trim();
     const contactToEmail = (process.env.CONTACT_TO_EMAIL || '').trim();
