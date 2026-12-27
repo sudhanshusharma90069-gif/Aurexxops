@@ -1,5 +1,7 @@
 'use strict';
 
+const crypto = require('crypto');
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const LIMITS = {
     nameMin: 2,
@@ -107,6 +109,54 @@ function notifyJarvisWebhook(lead) {
             const rawMsg = err && err.message ? String(err.message) : 'error';
             const safeMsg = secret ? rawMsg.split(secret).join('[REDACTED]') : rawMsg;
             console.error('[contact] jarvis webhook skipped:', safeMsg);
+        });
+}
+
+// Fire-and-forget lead insert into Supabase crm_leads (cloud CRM mirror).
+// Uses SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY (preferred) or SUPABASE_API_KEY.
+// Never blocks or fails the contact form.
+function notifySupabaseLead(lead) {
+    const baseUrl = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+    const key = ((process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()
+        || (process.env.SUPABASE_API_KEY || '').trim());
+    if (!baseUrl || !key) return;
+
+    const email = String(lead.email || '').trim().toLowerCase();
+    const source = 'aurexxops-web';
+    const createdDay = new Date().toISOString().slice(0, 10);
+    const dedupeKey = crypto
+        .createHash('sha1')
+        .update(`${email}|${source}|${createdDay}`)
+        .digest('hex');
+
+    const row = {
+        dedupe_key: dedupeKey,
+        name: String(lead.name || '').slice(0, 120),
+        email,
+        phone: '',
+        interest: String(lead.service || 'General Inquiry').slice(0, 120),
+        source,
+        status: 'new',
+        client_slug: 'aurexxops',
+        stage: 'New',
+        notes: String(lead.message || '').slice(0, 1000),
+    };
+
+    const opts = fetchOptions(row, WEBHOOK_TIMEOUT_MS);
+    opts.headers.apikey = key;
+    opts.headers.Authorization = `Bearer ${key}`;
+    opts.headers.Prefer = 'resolution=merge-duplicates,return=minimal';
+
+    fetch(`${baseUrl}/rest/v1/crm_leads?on_conflict=dedupe_key`, opts)
+        .then((response) => {
+            if (!response.ok) {
+                console.error('[contact] supabase insert responded', response.status);
+            }
+        })
+        .catch((err) => {
+            const rawMsg = err && err.message ? String(err.message) : 'error';
+            const safeMsg = key ? rawMsg.split(key).join('[REDACTED]') : rawMsg;
+            console.error('[contact] supabase insert skipped:', safeMsg);
         });
 }
 
@@ -227,8 +277,10 @@ module.exports = async function handler(req, res) {
         });
     }
 
-    // Optional: mirror the lead into the local Jarvis CRM (non-blocking).
+    // Optional: mirror the lead into the local Jarvis CRM + Supabase cloud CRM
+    // (both non-blocking; the site works even when the Mac is offline).
     notifyJarvisWebhook(validation.data);
+    notifySupabaseLead(validation.data);
 
     const resendKey = (process.env.RESEND_API_KEY || '').trim();
     const contactToEmail = (process.env.CONTACT_TO_EMAIL || '').trim();
