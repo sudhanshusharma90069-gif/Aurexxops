@@ -18,6 +18,8 @@ const DEFAULT_OPENROUTER_MODELS = [
     'openrouter/free',
 ];
 const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
+const DEFAULT_GROQ_MODEL = 'llama-3.3-70b-versatile';
+const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
 
 const SYSTEM_PROMPT = [
     'You are the Aurexxops website assistant — a read-only digital agency guide.',
@@ -154,8 +156,8 @@ function resolveOpenRouterModels() {
 }
 
 function resolveProviderOrder(keys) {
-    // keys: { gemini, nvidia, openrouter, deepseek } -> configured provider names
-    const configured = ['gemini', 'nvidia', 'openrouter', 'deepseek']
+    // keys: { gemini, deepseek, nvidia, openrouter, groq } -> configured provider names
+    const configured = ['gemini', 'deepseek', 'nvidia', 'openrouter', 'groq']
         .filter((name) => keys[name]);
     const orderEnv = (process.env.CHAT_PROVIDER_ORDER || '').trim();
     if (orderEnv) {
@@ -341,6 +343,16 @@ async function callNvidia(message, history, apiKey, model) {
     });
 }
 
+async function callGroq(message, history, apiKey, model) {
+    return postChatCompletion({
+        provider: 'Groq',
+        url: (process.env.GROQ_API_URL || '').trim() || GROQ_API_URL,
+        apiKey,
+        model,
+        messages: buildChatMessages(message, history),
+    });
+}
+
 async function callOpenRouter(message, history, apiKey, model) {
     const messages = buildChatMessages(message, history);
     const base = {
@@ -404,15 +416,17 @@ module.exports = async function handler(req, res) {
     }
 
     const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+    const deepseekKey = (process.env.DEEPSEEK_API_KEY || '').trim();
     const nvidiaKey = (process.env.NVIDIA_API_KEY || '').trim();
     const openrouterKey = (process.env.OPENROUTER_API_KEY || '').trim();
-    const deepseekKey = (process.env.DEEPSEEK_API_KEY || '').trim();
-    const secrets = [geminiKey, nvidiaKey, openrouterKey, deepseekKey].filter(Boolean);
+    const groqKey = (process.env.GROQ_API_KEY || '').trim();
+    const secrets = [geminiKey, deepseekKey, nvidiaKey, openrouterKey, groqKey].filter(Boolean);
     const keys = {
         gemini: geminiKey,
+        deepseek: deepseekKey,
         nvidia: nvidiaKey,
         openrouter: openrouterKey,
-        deepseek: deepseekKey,
+        groq: groqKey,
     };
     const providerOrder = resolveProviderOrder(keys);
     if (providerOrder.length === 0) {
@@ -433,10 +447,21 @@ module.exports = async function handler(req, res) {
                     return res.status(200).json({ ok: true, reply });
                 } catch (err) {
                     logProviderError('gemini', model, err, secrets);
-                    if (err && (err.status === 401 || err.status === 403)) {
+                    if (err && (err.status === 401 || err.status === 402 || err.status === 403)) {
                         break;
                     }
                 }
+            }
+            continue;
+        }
+
+        if (provider === 'deepseek') {
+            const deepseekModel = (process.env.DEEPSEEK_CHAT_MODEL || DEFAULT_DEEPSEEK_MODEL).trim() || DEFAULT_DEEPSEEK_MODEL;
+            try {
+                const reply = await callDeepSeek(message, history, deepseekKey, deepseekModel);
+                return res.status(200).json({ ok: true, reply });
+            } catch (err) {
+                logProviderError('deepseek', deepseekModel, err, secrets);
             }
             continue;
         }
@@ -460,7 +485,7 @@ module.exports = async function handler(req, res) {
                     return res.status(200).json({ ok: true, reply });
                 } catch (err) {
                     logProviderError('openrouter', model, err, secrets);
-                    if (err && (err.status === 401 || err.status === 403)) {
+                    if (err && (err.status === 401 || err.status === 402 || err.status === 403)) {
                         break;
                     }
                 }
@@ -468,13 +493,13 @@ module.exports = async function handler(req, res) {
             continue;
         }
 
-        // deepseek
-        const deepseekModel = (process.env.DEEPSEEK_CHAT_MODEL || DEFAULT_DEEPSEEK_MODEL).trim() || DEFAULT_DEEPSEEK_MODEL;
+        // groq — final safety net
+        const groqModel = (process.env.GROQ_CHAT_MODEL || DEFAULT_GROQ_MODEL).trim() || DEFAULT_GROQ_MODEL;
         try {
-            const reply = await callDeepSeek(message, history, deepseekKey, deepseekModel);
+            const reply = await callGroq(message, history, groqKey, groqModel);
             return res.status(200).json({ ok: true, reply });
         } catch (err) {
-            logProviderError('deepseek', deepseekModel, err, secrets);
+            logProviderError('groq', groqModel, err, secrets);
         }
     }
 
